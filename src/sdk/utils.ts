@@ -74,7 +74,13 @@ export function parseGetParams(url: string): AnyObj {
     if (!pair)
       return
     const [key, value = ''] = pair.split('=')
-    result[decodeURIComponent(key)] = decodeURIComponent(value)
+    try {
+      result[decodeURIComponent(key)] = decodeURIComponent(value)
+    }
+    catch {
+      // 非法编码（如 %、%E4）不能影响业务请求
+      result[key] = value
+    }
   })
   return result
 }

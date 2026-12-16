@@ -200,3 +200,10 @@ describe('内嵌监控 SDK', () => {
     expect(getBaseInfo()).toBeNull()
   })
 })
+
+describe('工具函数', () => {
+  it('畸形 URL 编码不会抛错', async () => {
+    const { parseGetParams } = await import('../src/sdk/utils')
+    expect(parseGetParams('/api?a=%E4&b=1')).toEqual({ a: '%E4', b: '1' })
+  })
+})
