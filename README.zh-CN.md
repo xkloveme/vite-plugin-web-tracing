@@ -107,7 +107,7 @@ export default defineConfig({
 | `appVersion` | `string` | `package.json.version` | 应用版本 |
 | `debug` | `boolean` | `false` | 控制台打印 SDK 动作 |
 | `pv` | `boolean \| object` | `true` | 路由采集，可细分 `{ core }` |
-| `performance` | `boolean \| object` | `true` | 性能采集，可细分 `{ core, firstResource, server }` |
+| `performance` | `boolean \| object` | `true` | 性能采集，可细分 `{ core, firstResource, server, maxResource }`，`maxResource` 默认 100（0 不限） |
 | `error` | `boolean \| object` | `true` | 异常采集，可细分 `{ core, server }` |
 | `click` | `boolean` | `false` | 点击采集，只采带 `data-warden-*` 的元素 |
 | `ext` | `object` | `{}` | 附加到 `baseInfo.ext` 的业务字段 |

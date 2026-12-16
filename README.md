@@ -106,7 +106,7 @@ Payload shape:
 | `appVersion` | `string` | `package.json.version` | App version |
 | `debug` | `boolean` | `false` | Log SDK actions to console |
 | `pv` | `boolean \| object` | `true` | Route collection, `{ core }` |
-| `performance` | `boolean \| object` | `true` | Performance, `{ core, firstResource, server }` |
+| `performance` | `boolean \| object` | `true` | Performance, `{ core, firstResource, server, maxResource }`; `maxResource` defaults to 100 (0 = unlimited) |
 | `error` | `boolean \| object` | `true` | Errors, `{ core, server }` |
 | `click` | `boolean` | `false` | Collect clicks on `data-warden-*` elements only |
 | `ext` | `object` | `{}` | Extra fields merged into `baseInfo.ext` |

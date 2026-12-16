@@ -13,6 +13,8 @@ export interface PerformanceOptions {
   firstResource?: boolean
   /** 是否采集接口成功请求，默认 true */
   server?: boolean
+  /** 资源性能事件最多采集多少条，默认 100，0 表示不限 */
+  maxResource?: number
 }
 
 export interface ErrorOptions {

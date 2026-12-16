@@ -146,6 +146,51 @@ describe('内嵌监控 SDK', () => {
     expect(getOptions()?.tracesSampleRate).toBe(0)
   })
 
+  it('非法数值配置会被纠偏，不会造成死循环或全量丢数', () => {
+    initWebTracing({
+      ...BASE_OPTIONS,
+      cacheMaxLength: 0,
+      cacheWaitingTime: -100,
+      maxQueueLength: 0,
+      timeout: 0,
+      tracesSampleRate: Number.NaN,
+    })
+
+    expect(getOptions()).toMatchObject({
+      cacheMaxLength: 1,
+      cacheWaitingTime: 0,
+      maxQueueLength: 1,
+      timeout: 500,
+      tracesSampleRate: 1,
+    })
+  })
+
+  it('setSampling 传入非法值不会污染抽样率', () => {
+    initWebTracing({ ...BASE_OPTIONS })
+    setSampling(0.5)
+    setSampling(Number.NaN)
+
+    expect(getOptions()?.tracesSampleRate).toBe(0.5)
+  })
+
+  it('钩子改写 ext 不会污染全局配置', () => {
+    initWebTracing({
+      ...BASE_OPTIONS,
+      ext: { channel: 'h5' },
+    })
+    let mutated = false
+    beforeSendData((payload) => {
+      payload.baseInfo.ext.channel = 'changed'
+      mutated = true
+      return payload
+    })
+
+    traceCustomEvent({ action: 'x' }, true)
+
+    expect(mutated).toBe(true)
+    expect(getOptions()?.ext).toEqual({ channel: 'h5' })
+  })
+
   it('destroy 之后配置清空', () => {
     initWebTracing({ ...BASE_OPTIONS })
     destroyWebTracing()

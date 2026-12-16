@@ -64,10 +64,9 @@ export function collectError(t: WebTracing): () => void {
   }
 
   const push = (event: AnyObj) => {
-    if (buffer.length >= MAX_BUFFER) {
+    // 缓冲区满时先落盘再继续收，避免把当前这条丢掉
+    if (buffer.length >= MAX_BUFFER)
       flushBatch()
-      return
-    }
     buffer.push(event)
     if (!timer)
       timer = setTimeout(flushBatch, BATCH_DELAY)

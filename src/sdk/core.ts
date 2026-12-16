@@ -36,6 +36,15 @@ function normalize(options: InitOptions): ResolvedOptions {
       ? { core: options.error, server: options.error }
       : (options.error || {})
 
+  const num = (value: number | undefined, fallback: number, min: number) => {
+    if (typeof value !== 'number' || !Number.isFinite(value))
+      return fallback
+    return Math.max(min, value)
+  }
+  const rate = typeof options.tracesSampleRate === 'number' && Number.isFinite(options.tracesSampleRate)
+    ? Math.min(1, Math.max(0, options.tracesSampleRate))
+    : 1
+
   return {
     appId: options.appId,
     dsn: options.dsn,
@@ -48,20 +57,21 @@ function normalize(options: InitOptions): ResolvedOptions {
       core: performance.core ?? true,
       firstResource: performance.firstResource ?? true,
       server: performance.server ?? true,
+      maxResource: Math.floor(num(performance.maxResource, 100, 0)),
     },
     error: { core: error.core ?? true, server: error.server ?? true },
     click: options.click ?? false,
     ext: options.ext || {},
-    tracesSampleRate: options.tracesSampleRate ?? 1,
-    cacheMaxLength: options.cacheMaxLength ?? 5,
-    cacheWaitingTime: options.cacheWaitingTime ?? 5000,
-    maxQueueLength: options.maxQueueLength ?? 200,
-    checkRecoverInterval: options.checkRecoverInterval ?? 1,
+    tracesSampleRate: rate,
+    cacheMaxLength: Math.floor(num(options.cacheMaxLength, 5, 1)),
+    cacheWaitingTime: Math.floor(num(options.cacheWaitingTime, 5000, 0)),
+    maxQueueLength: Math.floor(num(options.maxQueueLength, 200, 1)),
+    checkRecoverInterval: num(options.checkRecoverInterval, 1, -1),
     ignoreErrors: options.ignoreErrors || [],
     ignoreRequest: options.ignoreRequest || [],
     scopeError: options.scopeError ?? true,
     localization: options.localization ?? false,
-    timeout: options.timeout ?? 5000,
+    timeout: Math.floor(num(options.timeout, 5000, 500)),
   }
 }
 
@@ -78,6 +88,8 @@ export class WebTracing {
   private timer: ReturnType<typeof setTimeout> | undefined
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private paused = false
+  private sending = false
+  private pending: ReportPayload[] = []
   private cleanups: Array<() => void> = []
   private started = false
 
@@ -111,6 +123,24 @@ export class WebTracing {
         debugLog(this.debug, 'collector init failed', e)
       }
     })
+
+    // 页面隐藏/关闭时把队列里的存量事件发掉，避免整批丢失
+    const flushOnHide = () => {
+      this.flush(true)
+    }
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        flushOnHide()
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+      this.cleanups.push(() => document.removeEventListener('visibilitychange', onVisibilityChange))
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', flushOnHide)
+      this.cleanups.push(() => window.removeEventListener('pagehide', flushOnHide))
+    }
+
     debugLog(this.debug, 'started', this.options)
   }
 
@@ -122,6 +152,8 @@ export class WebTracing {
     this.timer = undefined
     this.retryTimer = undefined
     this.queue = []
+    this.pending = []
+    this.sending = false
     this.started = false
   }
 
@@ -134,7 +166,7 @@ export class WebTracing {
       appVersion: this.options.appVersion,
       userUuid: this.options.userUuid,
       sdkUserUuid: this.sdkUserUuid,
-      ext: this.options.ext,
+      ext: { ...this.options.ext },
       pageId: this.pageId,
       sessionId: this.sessionId,
       sdkVersion: SDK_VERSION,
@@ -207,25 +239,34 @@ export class WebTracing {
     }, delay)
   }
 
-  /** 把队列里的数据按批发送 */
-  flush(): void {
+  /**
+   * 把队列里的数据按批发送
+   * @param drain 页面隐藏时一次把队列发完，避免只发一批剩下的丢失
+   */
+  flush(drain = false): void {
     clearTimeout(this.timer)
     this.timer = undefined
     if (!this.queue.length || this.paused)
       return
 
-    const batch = this.queue.slice(0, this.options.cacheMaxLength)
-    this.queue = this.queue.slice(batch.length)
+    const max = this.options.cacheMaxLength
+    for (;;) {
+      const batch = this.queue.slice(0, max)
+      this.queue = this.queue.slice(batch.length)
 
-    const sendTime = now()
-    const payload: ReportPayload = {
-      baseInfo: {
-        ...this.baseInfo(),
-        sendTime,
-      },
-      eventInfo: batch.map(item => ({ ...item, sendTime })),
+      const sendTime = now()
+      const payload: ReportPayload = {
+        baseInfo: {
+          ...this.baseInfo(),
+          sendTime,
+        },
+        eventInfo: batch.map(item => ({ ...item, sendTime })),
+      }
+      this.dispatch(payload)
+
+      if (!drain || !this.queue.length)
+        break
     }
-    this.dispatch(payload)
 
     if (this.queue.length)
       this.schedule(0)
@@ -247,6 +288,14 @@ export class WebTracing {
       return
     }
 
+    if (this.sending) {
+      // 上一批还在路上，排队串行发送，避免并发打满连接
+      if (this.pending.length < this.options.maxQueueLength)
+        this.pending.push(finalPayload)
+      return
+    }
+
+    this.sending = true
     send(this.options.dsn, finalPayload, this.options.timeout)
       .then((result) => {
         debugLog(this.debug, 'send result', result, finalPayload)
@@ -263,6 +312,19 @@ export class WebTracing {
         this.paused = true
         this.retryLater()
       })
+      .finally(() => {
+        this.sending = false
+        this.drainPending()
+      })
+  }
+
+  /** 串行发送排队中的报文 */
+  private drainPending(): void {
+    if (this.paused || this.sending)
+      return
+    const next = this.pending.shift()
+    if (next)
+      this.dispatch(next)
   }
 
   /** 上报接口异常后，隔一段时间探测是否恢复 */
@@ -314,6 +376,8 @@ export class WebTracing {
   }
 
   setSampling(rate: number): void {
+    if (typeof rate !== 'number' || !Number.isFinite(rate))
+      return
     this.options.tracesSampleRate = Math.min(1, Math.max(0, rate))
   }
 

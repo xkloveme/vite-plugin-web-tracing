@@ -1,6 +1,30 @@
 import type { WebTracing } from '../core'
 import type { AnyObj } from '../types'
-import { getLocationHref, matchPattern, now, parseGetParams } from '../utils'
+import { getLocationHref, matchPattern, now, parseGetParams, truncate } from '../utils'
+
+const MAX_PARAM_LENGTH = 1000
+
+/** 只采集可读的请求参数，二进制和超长内容截断，避免上报体膨胀与敏感信息外泄 */
+function serializeParams(value: any): any {
+  if (value === undefined || value === null)
+    return undefined
+  if (typeof value === 'string')
+    return truncate(value, MAX_PARAM_LENGTH)
+  if (typeof FormData !== 'undefined' && value instanceof FormData) {
+    const result: Record<string, string> = {}
+    value.forEach((v, k) => {
+      result[k] = typeof v === 'string'
+        ? truncate(v, MAX_PARAM_LENGTH)
+        : '[file]'
+    })
+    return result
+  }
+  if (typeof URLSearchParams !== 'undefined' && value instanceof URLSearchParams)
+    return truncate(value.toString(), MAX_PARAM_LENGTH)
+  if (typeof value === 'object')
+    return '[object]'
+  return truncate(String(value), MAX_PARAM_LENGTH)
+}
 
 /**
  * 请求采集：fetch / XMLHttpRequest
@@ -77,7 +101,7 @@ export function collectHttp(t: WebTracing): () => void {
               responseStatus: response.status,
               duration: now() - start,
               params: method === 'post'
-                ? init && init.body
+                ? serializeParams(init && init.body)
                 : parseGetParams(url),
             })
           }
@@ -93,7 +117,9 @@ export function collectHttp(t: WebTracing): () => void {
             })
           }
         },
-      )
+      ).catch(() => {
+        // 采集逻辑自身异常不影响业务请求
+      })
 
       return promise
     } as typeof window.fetch
@@ -122,21 +148,30 @@ export function collectHttp(t: WebTracing): () => void {
       const meta = (this as any).__wt as AnyObj | undefined
       if (meta && !ignored(meta.url)) {
         const start = now()
-        this.addEventListener('loadend', () => {
-          report({
-            requestUrl: meta.url,
-            requestMethod: meta.method,
-            requestType: 'xhr',
-            responseStatus: this.status,
-            duration: now() - start,
-            params: meta.method === 'post'
-              ? body
-              : meta.params,
-            errMessage: this.status === 0
-              ? 'network error'
-              : '',
-          })
-        })
+        // 用 onloadend 而不是 addEventListener，避免同一个 XHR 复用后监听叠加
+        const originLoadEnd = this.onloadend
+        this.onloadend = function (this: XMLHttpRequest, event: ProgressEvent) {
+          this.onloadend = originLoadEnd
+          try {
+            if (typeof originLoadEnd === 'function')
+              originLoadEnd.call(this, event)
+          }
+          finally {
+            report({
+              requestUrl: meta.url,
+              requestMethod: meta.method,
+              requestType: 'xhr',
+              responseStatus: this.status,
+              duration: now() - start,
+              params: meta.method === 'post'
+                ? serializeParams(body)
+                : meta.params,
+              errMessage: this.status === 0
+                ? 'network error'
+                : '',
+            })
+          }
+        }
       }
       return originSend.call(this, body)
     } as typeof XHR.prototype.send

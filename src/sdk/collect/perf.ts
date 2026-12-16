@@ -73,9 +73,13 @@ export function collectPerformance(t: WebTracing): () => void {
     return () => cleanups.forEach(fn => fn())
 
   const seen = new Set<string>()
+  const maxResource = t.options.performance.maxResource
+  let resourceCount = 0
 
   const reportEntries = (entries: PerformanceResourceTiming[]) => {
     entries.forEach((entry) => {
+      if (maxResource > 0 && resourceCount >= maxResource)
+        return
       const initiatorType = String(entry.initiatorType || '').toLowerCase()
       if (!RESOURCE_TYPES.includes(initiatorType))
         return
@@ -85,6 +89,7 @@ export function collectPerformance(t: WebTracing): () => void {
       if (seen.has(key))
         return
       seen.add(key)
+      resourceCount += 1
 
       t.emit({
         eventType: 'performance',

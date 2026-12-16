@@ -123,6 +123,13 @@ function formatDateTime(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+/** Windows 下路径带反斜杠，写进 import 语句前统一成 posix 分隔符 */
+function toPosixPath(file: string): string {
+  return file
+    ? file.replace(/\\/g, '/')
+    : file
+}
+
 /** 找到注入代码要引用的 client 入口（本地开发是 src，发布后是 dist） */
 function resolveClientEntry(): string {
   // 仓库内开发时优先用 TS 源码，避免改了 src 却用到旧的 dist
@@ -149,7 +156,7 @@ function vitePluginWebTracing(options: Options): Plugin {
     console.warn('[vite-plugin-web-tracing] 未配置 dsn，监控数据无法上报')
 
   const { inject = true, buildInfo = true, git = true, packageJsonPath, ext = {} } = options
-  const clientEntry = resolveClientEntry()
+  const clientEntry = toPosixPath(resolveClientEntry())
 
   let root = process.cwd()
   let mode = 'production'
@@ -223,14 +230,20 @@ function vitePluginWebTracing(options: Options): Plugin {
   return {
     name: 'vite-plugin-web-tracing',
 
-    config(): Partial<import('vite').UserConfig> {
+    config(userConfig): Partial<import('vite').UserConfig> {
       if (!clientEntry)
         return {}
+      // config 阶段还拿不到 configResolved 的 root，用用户配置或 cwd 兜底
+      const projectRoot = !userConfig.root
+        ? process.cwd()
+        : (userConfig.root.startsWith('/')
+            ? userConfig.root
+            : join(process.cwd(), userConfig.root))
       return {
         server: {
           fs: {
             allow: [
-              root,
+              projectRoot,
               dirname(clientEntry),
             ],
           },
