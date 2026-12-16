@@ -1,9 +1,9 @@
 {
   "name": "vite-plugin-web-tracing",
   "type": "module",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": false,
-  "description": "Generate the web-tracing report field config (build metadata + field dictionary) into your dist folder",
+  "description": "为前端项目接入 web-tracing 监控的 Vite 插件：只需 appid + 上报地址，自动采集页面、接口、异常、性能，并提供钩子、本地化、批量错误、抽样、过滤等省带宽能力",
   "author": "xkloveme <xkloveme@gmail.com>",
   "license": "MIT",
   "homepage": "https://github.com/xkloveme/vite-plugin-web-tracing#readme",
@@ -20,18 +20,23 @@
     "vite-plugin",
     "vite-plugin-web-tracing",
     "web-tracing",
-    "tracing",
-    "monitor",
+    "monitoring",
     "埋点",
     "前端监控",
-    "性能监控"
+    "性能监控",
+    "异常监控"
   ],
   "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
-      "import": "./dist/index.mjs"
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.mjs",
+      "require": "./dist/client.cjs"
     }
   },
   "main": "./dist/index.mjs",
@@ -39,8 +44,10 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
+      "client": [
+        "./dist/client.d.ts"
+      ],
       "*": [
-        "./dist/*",
         "./dist/index.d.ts"
       ]
     }

@@ -1,8 +1,11 @@
+minimumReleaseAge: 0
+minimumReleaseAgeExcludePrune: true
+trustPolicy: no-downgrade
+shellEmulator: true
+
 packages:
   - playground
   - examples/*
 
 allowBuilds:
   esbuild: true
-
-minimumReleaseAge: 0
