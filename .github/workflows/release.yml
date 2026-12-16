@@ -26,7 +26,13 @@ jobs:
         run: npm run build
 
       - name: Publish to npm
-        run: npm publish --registry=https://registry.npmjs.org --access public
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "vite-plugin-web-tracing@$VERSION" version >/dev/null 2>&1; then
+            echo "vite-plugin-web-tracing@$VERSION 已存在于 npm，跳过发布"
+          else
+            npm publish --registry=https://registry.npmjs.org --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
