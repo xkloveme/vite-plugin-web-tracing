@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite'
-import versionGitPlugin from '../src'
+import webTracingPlugin from '../src/index'
 
 export default defineConfig({
   plugins: [
-    versionGitPlugin(),
+    webTracingPlugin({
+      appCode: 'playground',
+      commitMessageCount: 3,
+    }),
   ],
 })

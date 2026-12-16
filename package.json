@@ -1,27 +1,30 @@
 {
-  "name": "vite-plugin-git-version",
+  "name": "vite-plugin-web-tracing",
   "type": "module",
-  "version": "1.0.9",
+  "version": "1.0.0",
   "private": false,
-  "description": "Automatically put the version file in your project dist folder",
+  "description": "Generate the web-tracing report field config (build metadata + field dictionary) into your dist folder",
   "author": "xkloveme <xkloveme@gmail.com>",
   "license": "MIT",
-  "homepage": "https://github.com/xkloveme/vite-plugin-git-version#readme",
+  "homepage": "https://github.com/xkloveme/vite-plugin-web-tracing#readme",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xkloveme/vite-plugin-git-version.git"
+    "url": "git+https://github.com/xkloveme/vite-plugin-web-tracing.git"
   },
-  "bugs": "https://github.com/xkloveme/vite-plugin-git-version/issues",
+  "bugs": "https://github.com/xkloveme/vite-plugin-web-tracing/issues",
   "keywords": [
     "vite",
     "vite-plugin",
-    "vite-plugin-git-version",
-    "git",
-    "project",
-    "version"
+    "vite-plugin-web-tracing",
+    "web-tracing",
+    "tracing",
+    "monitor",
+    "埋点",
+    "前端监控",
+    "性能监控"
   ],
   "sideEffects": false,
   "exports": {
