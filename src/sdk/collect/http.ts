@@ -4,6 +4,12 @@ import { getLocationHref, matchPattern, now, parseGetParams, truncate } from '..
 
 const MAX_PARAM_LENGTH = 1000
 
+/** 静态资源后缀：这类请求不是业务接口，不进接口性能 */
+const STATIC_ASSET = /\.(?:[cm]?[jt]sx?|vue|css|scss|sass|less|styl|map|json|txt|html?|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|mp4|webm)$/i
+
+/** 构建/开发服务器专属路径：源码模块、虚拟模块、依赖预构建产物都不算接口 */
+const DEV_ASSET_PATH = /^\/(?:@fs|@id|@vite|node_modules|packages|src|__vite|favicon)/
+
 /** 只采集可读的请求参数，二进制和超长内容截断，避免上报体膨胀与敏感信息外泄 */
 function serializeParams(value: any): any {
   if (value === undefined || value === null)
@@ -21,9 +27,27 @@ function serializeParams(value: any): any {
   }
   if (typeof URLSearchParams !== 'undefined' && value instanceof URLSearchParams)
     return truncate(value.toString(), MAX_PARAM_LENGTH)
-  if (typeof value === 'object')
-    return '[object]'
+  if (typeof value === 'object') {
+    try {
+      return truncate(JSON.stringify(value), MAX_PARAM_LENGTH)
+    }
+    catch {
+      return '[object]'
+    }
+  }
   return truncate(String(value), MAX_PARAM_LENGTH)
+}
+
+/** 相对地址转绝对，解析失败保留原值（业务请求本身不受影响） */
+function toAbsoluteUrl(url: string): string {
+  if (!url)
+    return ''
+  try {
+    return new URL(url, location.href).href
+  }
+  catch {
+    return url
+  }
 }
 
 /**
@@ -37,12 +61,34 @@ export function collectHttp(t: WebTracing): () => void {
 
   const cleanups: Array<() => void> = []
 
-  const ignored = (url: string): boolean => {
-    if (!url)
+  /**
+   * 上报地址的路径部分。
+   * 业务里 dsn 可能写成完整域名（https://x.com/api/track/web），而请求 url 是相对路径，
+   * 直接 includes 比不出来，会把上报请求自己也采集一遍，形成自采集循环。
+   */
+  let dsnPath = ''
+  if (t.options.dsn) {
+    try {
+      dsnPath = new URL(t.options.dsn, location.href).pathname
+    }
+    catch {
+      dsnPath = t.options.dsn
+    }
+  }
+
+  const ignored = (rawUrl: string): boolean => {
+    if (!rawUrl)
       return true
-    if (t.options.dsn && url.includes(t.options.dsn))
+    const url = toAbsoluteUrl(rawUrl)
+    try {
+      const path = new URL(url).pathname
+      if (STATIC_ASSET.test(path) || DEV_ASSET_PATH.test(path))
+        return true
+    }
+    catch {}
+    if (dsnPath && (url.includes(dsnPath) || rawUrl.includes(dsnPath)))
       return true
-    return matchPattern(t.options.ignoreRequest, url)
+    return matchPattern(t.options.ignoreRequest, url) || matchPattern(t.options.ignoreRequest, rawUrl)
   }
 
   const report = (data: AnyObj): void => {
@@ -76,6 +122,7 @@ export function collectHttp(t: WebTracing): () => void {
     t.emit({
       ...base,
       errMessage: data.errMessage || `HTTP ${status}`,
+      params: data.params,
       eventType: 'error',
     } as any)
   }
@@ -95,7 +142,7 @@ export function collectHttp(t: WebTracing): () => void {
         (response: Response) => {
           if (!ignored(url)) {
             report({
-              requestUrl: url,
+              requestUrl: toAbsoluteUrl(url),
               requestMethod: method,
               requestType: 'fetch',
               responseStatus: response.status,
@@ -109,10 +156,13 @@ export function collectHttp(t: WebTracing): () => void {
         (error: any) => {
           if (!ignored(url)) {
             report({
-              requestUrl: url,
+              requestUrl: toAbsoluteUrl(url),
               requestMethod: method,
               requestType: 'fetch',
               responseStatus: 0,
+              params: method === 'post'
+                ? serializeParams(init && init.body)
+                : parseGetParams(url),
               errMessage: (error && error.message) || 'fetch error',
             })
           }
@@ -158,7 +208,7 @@ export function collectHttp(t: WebTracing): () => void {
           }
           finally {
             report({
-              requestUrl: meta.url,
+              requestUrl: toAbsoluteUrl(meta.url),
               requestMethod: meta.method,
               requestType: 'xhr',
               responseStatus: this.status,
@@ -173,7 +223,25 @@ export function collectHttp(t: WebTracing): () => void {
           }
         }
       }
-      return originSend.call(this, body)
+      try {
+        return originSend.call(this, body)
+      }
+      catch (error: any) {
+        // 同步抛错（如同步请求跨域）也要记一笔，别让异常悄悄丢掉
+        if (meta && !ignored(meta.url)) {
+          report({
+            requestUrl: toAbsoluteUrl(meta.url),
+            requestMethod: meta.method,
+            requestType: 'xhr',
+            responseStatus: 0,
+            params: meta.method === 'post'
+              ? serializeParams(body)
+              : meta.params,
+            errMessage: (error && error.message) || 'xhr error',
+          })
+        }
+        throw error
+      }
     } as typeof XHR.prototype.send
 
     cleanups.push(() => {

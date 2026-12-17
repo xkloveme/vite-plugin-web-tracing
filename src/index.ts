@@ -2,7 +2,6 @@ import type { Plugin, ResolvedConfig } from 'vite'
 import type { AnyObj, InitOptions } from './sdk/types'
 import { spawnSync } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -130,22 +129,29 @@ function toPosixPath(file: string): string {
     : file
 }
 
-/** 找到注入代码要引用的 client 入口（本地开发是 src，发布后是 dist） */
+/**
+ * 找到注入代码要引用的 client 入口（本地开发是 src，发布后是 dist）
+ *
+ * 注意：这里不能用 `createRequire().resolve()` 解析包名。
+ * require 的条件会命中 exports 里的 `require` 分支，拿到 dist/client.cjs；
+ * 而浏览器拿到的是 ESM，从 CJS 产物里取不到 `initWebTracing` 这类命名导出，
+ * 页面会直接报 "does not provide an export named 'initWebTracing'" 白屏。
+ * 因此优先返回与当前文件同目录的 ESM 产物，必要时才回退到 require 条件。
+ */
 function resolveClientEntry(): string {
-  // 仓库内开发时优先用 TS 源码，避免改了 src 却用到旧的 dist
+  // 发布产物：index.mjs / index.cjs 与 client.mjs 同目录，固定取 ESM 版本。
+  // 放在源码判断之前，业务项目通过 link: 装本地仓库时也走构建产物，行为与发布版一致。
+  const esmSibling = fileURLToPath(new URL('./client.mjs', import.meta.url))
+  if (existsSync(esmSibling))
+    return esmSibling
+  // 仓库内开发时（尚未 build）回退到 TS 源码，改完立即生效
   const localSource = fileURLToPath(new URL('../src/client.ts', import.meta.url))
   if (existsSync(localSource))
     return localSource
-  try {
-    return createRequire(import.meta.url).resolve('vite-plugin-web-tracing/client')
-  }
-  catch {}
-  const candidates = ['./client.mjs', './client.cjs', './client.ts']
-  for (const candidate of candidates) {
-    const file = fileURLToPath(new URL(candidate, import.meta.url))
-    if (existsSync(file))
-      return file
-  }
+  // 极端情况（例如只打包了 CJS）：仍然返回它，由 load 阶段给出明确报错
+  const cjsSibling = fileURLToPath(new URL('./client.cjs', import.meta.url))
+  if (existsSync(cjsSibling))
+    return cjsSibling
   return ''
 }
 

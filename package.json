@@ -1,7 +1,7 @@
 {
   "name": "vite-plugin-web-tracing",
   "type": "module",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": false,
   "description": "为前端项目接入 web-tracing 监控的 Vite 插件：只需 appid + 上报地址，自动采集页面、接口、异常、性能，并提供钩子、本地化、批量错误、抽样、过滤等省带宽能力",
   "author": "xkloveme <xkloveme@gmail.com>",

@@ -94,6 +94,7 @@ export function collectPerformance(t: WebTracing): () => void {
       t.emit({
         eventType: 'performance',
         eventId: 'resource',
+        requestType: 'resource',
         requestUrl: entry.name,
         initiatorType,
         transferSize: entry.transferSize || 0,
